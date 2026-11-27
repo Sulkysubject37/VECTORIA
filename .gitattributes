@@ -1,9 +1,20 @@
-# GitHub Linguist Language Configuration
-*.zig linguist-language=Zig
-*.metal linguist-language=Metal
-*.S linguist-language=Assembly
+# GitHub Linguist Language Configuration & Overrides
+*.zig linguist-language=Zig linguist-detectable=true
+*.metal linguist-language=Metal linguist-detectable=true
+*.S linguist-language=Assembly linguist-detectable=true
 *.py linguist-language=Python
 *.swift linguist-language=Swift
+
+# Documentation and Vendor Exclusions
+docs/* linguist-documentation=true
+*.md linguist-documentation=true
+.github/* linguist-vendored=true
+tools/* linguist-vendored=true
+python/tests/* linguist-vendored=true
+swift/Tests/* linguist-vendored=true
+.zig-cache/* linguist-vendored=true
+zig-out/* linguist-vendored=true
+.toolchain/* linguist-vendored=true
 
 # Force explicit LF normalization
 * text=auto eol=lf

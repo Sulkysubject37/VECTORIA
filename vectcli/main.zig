@@ -11,8 +11,53 @@ const SlmSession = vectloki.SlmSession;
 const SlmConfig = vectloki.SlmConfig;
 const SamplerConfig = vectloki.SamplerConfig;
 const GovernanceConfig = vectloki.GovernanceConfig;
+const PowerMode = vectloki.PowerMode;
+const ThermalConfig = vectloki.ThermalConfig;
+const Fact = vectloki.Fact;
 
 const ui = @import("ui.zig");
+
+const Clock = struct {
+    const MachTimebaseInfo = extern struct {
+        numer: u32,
+        denom: u32,
+    };
+    extern "c" fn mach_absolute_time() u64;
+    extern "c" fn mach_timebase_info(info: *MachTimebaseInfo) c_int;
+
+    const Timespec = extern struct {
+        tv_sec: isize,
+        tv_nsec: isize,
+    };
+    extern "c" fn clock_gettime(clk_id: c_int, tp: *Timespec) c_int;
+
+    pub fn nowNanoseconds() u64 {
+        const builtin = @import("builtin");
+        if (builtin.os.tag == .macos) {
+            var info: MachTimebaseInfo = undefined;
+            _ = mach_timebase_info(&info);
+            const ticks = mach_absolute_time();
+            return ticks * info.numer / info.denom;
+        } else if (builtin.os.tag == .freestanding) {
+            return 0;
+        } else {
+            var ts: Timespec = undefined;
+            if (clock_gettime(1, &ts) == 0) {
+                return @as(u64, @intCast(ts.tv_sec)) * 1_000_000_000 + @as(u64, @intCast(ts.tv_nsec));
+            }
+            return 0;
+        }
+    }
+};
+
+pub const CliOptions = struct {
+    power_mode: PowerMode = .balanced,
+    temperature: f32 = 0.0,
+    top_p: f32 = 0.90,
+    show_facts: bool = true,
+    max_memory_mb: usize = 512,
+    governance: enum { strict, balanced, permissive } = .balanced,
+};
 
 pub fn main(init: std.process.Init) !void {
     const allocator = init.gpa;
@@ -24,38 +69,88 @@ pub fn main(init: std.process.Init) !void {
     for (init.minimal.args.vector) |arg_ptr| {
         try args_list.append(allocator, std.mem.span(arg_ptr));
     }
-    const args = args_list.items;
+    const raw_args = args_list.items;
 
-    if (args.len < 2) {
+    if (raw_args.len < 2) {
         printUsage();
         return;
     }
 
-    const command = args[1];
+    const command = raw_args[1];
 
     if (std.mem.eql(u8, command, "help") or std.mem.eql(u8, command, "--help") or std.mem.eql(u8, command, "-h")) {
         printUsage();
-    } else if (std.mem.eql(u8, command, "info")) {
-        if (args.len < 3) {
+        return;
+    }
+
+    // Parse options & flags
+    var opts: CliOptions = .{};
+    var positional: std.ArrayList([]const u8) = .empty;
+    defer positional.deinit(allocator);
+
+    var i: usize = 2;
+    while (i < raw_args.len) {
+        const arg = raw_args[i];
+        if (std.mem.eql(u8, arg, "--power") and i + 1 < raw_args.len) {
+            i += 1;
+            const p_str = raw_args[i];
+            if (std.mem.eql(u8, p_str, "efficiency") or std.mem.eql(u8, p_str, "eff")) {
+                opts.power_mode = .efficiency;
+            } else if (std.mem.eql(u8, p_str, "performance") or std.mem.eql(u8, p_str, "perf")) {
+                opts.power_mode = .performance;
+            } else {
+                opts.power_mode = .balanced;
+            }
+        } else if (std.mem.eql(u8, arg, "--temp") and i + 1 < raw_args.len) {
+            i += 1;
+            opts.temperature = std.fmt.parseFloat(f32, raw_args[i]) catch 0.0;
+        } else if (std.mem.eql(u8, arg, "--top-p") and i + 1 < raw_args.len) {
+            i += 1;
+            opts.top_p = std.fmt.parseFloat(f32, raw_args[i]) catch 0.90;
+        } else if (std.mem.eql(u8, arg, "--no-facts")) {
+            opts.show_facts = false;
+        } else if (std.mem.eql(u8, arg, "--facts")) {
+            opts.show_facts = true;
+        } else if (std.mem.eql(u8, arg, "--memory-limit") and i + 1 < raw_args.len) {
+            i += 1;
+            opts.max_memory_mb = std.fmt.parseInt(usize, raw_args[i], 10) catch 512;
+        } else if (std.mem.eql(u8, arg, "--governance") and i + 1 < raw_args.len) {
+            i += 1;
+            const g_str = raw_args[i];
+            if (std.mem.eql(u8, g_str, "strict")) {
+                opts.governance = .strict;
+            } else if (std.mem.eql(u8, g_str, "permissive")) {
+                opts.governance = .permissive;
+            } else {
+                opts.governance = .balanced;
+            }
+        } else if (!std.mem.startsWith(u8, arg, "--")) {
+            try positional.append(allocator, arg);
+        }
+        i += 1;
+    }
+
+    if (std.mem.eql(u8, command, "info")) {
+        if (positional.items.len < 1) {
             std.debug.print("Error: 'info' requires <model.gguf> path.\n\n", .{});
             printUsage();
             return;
         }
-        try handleInfo(io, allocator, args[2]);
+        try handleInfo(io, allocator, positional.items[0]);
     } else if (std.mem.eql(u8, command, "eval")) {
-        if (args.len < 4) {
+        if (positional.items.len < 2) {
             std.debug.print("Error: 'eval' requires <model.gguf> and \"<prompt>\".\n\n", .{});
             printUsage();
             return;
         }
-        try handleEval(allocator, args[2], args[3]);
+        try handleEval(allocator, positional.items[0], positional.items[1], opts);
     } else if (std.mem.eql(u8, command, "run")) {
-        if (args.len < 3) {
+        if (positional.items.len < 1) {
             std.debug.print("Error: 'run' requires <model.gguf> path.\n\n", .{});
             printUsage();
             return;
         }
-        try handleRun(allocator, args[2]);
+        try handleRun(allocator, positional.items[0], opts);
     } else {
         std.debug.print("Unknown command: {s}\n\n", .{command});
         printUsage();
@@ -64,15 +159,23 @@ pub fn main(init: std.process.Init) !void {
 
 fn printUsage() void {
     std.debug.print("{s}VECTORIUM SLM CLIENT (vectcli){s}\n", .{ ui.Ansi.bold, ui.Ansi.reset });
-    std.debug.print("Usage: vectcli <command> [arguments]\n\n", .{});
+    std.debug.print("Usage: vectcli <command> [options] [arguments]\n\n", .{});
     std.debug.print("Commands:\n", .{});
     std.debug.print("  {s}run <model.gguf>{s}             Start interactive streaming SLM chat REPL\n", .{ ui.Ansi.cyan, ui.Ansi.reset });
     std.debug.print("  {s}eval <model.gguf> \"<prompt>\"{s} Single-shot prompt evaluation and telemetry\n", .{ ui.Ansi.cyan, ui.Ansi.reset });
     std.debug.print("  {s}info <model.gguf>{s}            Inspect GGUF tensor architecture and quantization\n", .{ ui.Ansi.cyan, ui.Ansi.reset });
     std.debug.print("  {s}help{s}                         Display this documentation\n\n", .{ ui.Ansi.cyan, ui.Ansi.reset });
+    std.debug.print("Options for Edge Phones & Embedded SoCs:\n", .{});
+    std.debug.print("  {s}--power <efficiency|balanced|performance>{s} Set thermal pacing & battery mode (default: balanced)\n", .{ ui.Ansi.cyan, ui.Ansi.reset });
+    std.debug.print("  {s}--temp <float>{s}                            Sampling temperature (0.0 = bitwise locked deterministic)\n", .{ ui.Ansi.cyan, ui.Ansi.reset });
+    std.debug.print("  {s}--top-p <float>{s}                           Nucleus sampling threshold (default: 0.90)\n", .{ ui.Ansi.cyan, ui.Ansi.reset });
+    std.debug.print("  {s}--governance <strict|balanced|permissive>{s}  RLCS sensor strictness for hallucination control\n", .{ ui.Ansi.cyan, ui.Ansi.reset });
+    std.debug.print("  {s}--memory-limit <MB>{s}                       Hard RAM ceiling to prevent mobile OOM kills (default: 512)\n", .{ ui.Ansi.cyan, ui.Ansi.reset });
+    std.debug.print("  {s}--no-facts / --facts{s}                      Toggle funny & random trivia facts during compute wait\n\n", .{ ui.Ansi.cyan, ui.Ansi.reset });
     std.debug.print("Examples:\n", .{});
     std.debug.print("  vectcli eval synthetic \"Explain the RLCS population drift metric\"\n", .{});
-    std.debug.print("  vectcli run ./models/SmolLM2-135M.Q4_0.gguf\n\n", .{});
+    std.debug.print("  vectcli eval synthetic \"Calculate matrix trace\" --power efficiency\n", .{});
+    std.debug.print("  vectcli run ./models/SmolLM2-135M.Q4_0.gguf --power balanced --facts\n\n", .{});
 }
 
 fn handleInfo(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !void {
@@ -125,8 +228,15 @@ fn handleInfo(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !void 
     std.debug.print("\n", .{});
 }
 
-fn handleEval(allocator: std.mem.Allocator, model_path: []const u8, prompt: []const u8) !void {
-    ui.printBanner(model_path);
+fn handleEval(allocator: std.mem.Allocator, model_path: []const u8, prompt: []const u8, opts: CliOptions) !void {
+    ui.printBanner(model_path, opts.power_mode);
+
+    // Display random trivia during initial compute / wait state if enabled
+    if (opts.show_facts) {
+        const seed = Clock.nowNanoseconds() +% @as(u64, @intCast(prompt.len));
+        const fact = vectloki.facts.getRandomFact(seed);
+        ui.printTriviaFact(fact);
+    }
 
     var arena = try memory.Arena.init(4 * 1024 * 1024);
     defer arena.deinit();
@@ -142,6 +252,12 @@ fn handleEval(allocator: std.mem.Allocator, model_path: []const u8, prompt: []co
     var tok = try Tokenizer.initWithVocab(allocator, &mock_vocab, .{});
     defer tok.deinit();
 
+    const gov_cfg: GovernanceConfig = switch (opts.governance) {
+        .strict => .{ .tau_d = 2.5, .tau_t = 0.5 },
+        .balanced => .{ .tau_d = 10.0, .tau_t = 0.01 },
+        .permissive => .{ .tau_d = 20.0, .tau_t = 0.001 },
+    };
+
     var session = try SlmSession.init(
         &arena,
         allocator,
@@ -150,10 +266,17 @@ fn handleEval(allocator: std.mem.Allocator, model_path: []const u8, prompt: []co
             .d_model = 64,
             .d_ff = 128,
             .max_seq_len = 256,
+            .thermal_cfg = .{
+                .mode = opts.power_mode,
+                .max_memory_mb = opts.max_memory_mb,
+            },
         },
         tok,
-        .{ .temperature = 0.0 }, // Deterministic
-        .{ .tau_d = 10.0, .tau_t = 0.01 },
+        .{
+            .temperature = opts.temperature,
+            .top_p = opts.top_p,
+        },
+        gov_cfg,
     );
     defer session.deinit();
 
@@ -177,11 +300,11 @@ fn handleEval(allocator: std.mem.Allocator, model_path: []const u8, prompt: []co
     std.debug.print("\n", .{});
 
     const snap = session.getTelemetry(latest_eval);
-    ui.printTelemetryBar(snap);
+    ui.printTelemetryBar(snap, opts.power_mode);
 }
 
-fn handleRun(allocator: std.mem.Allocator, model_path: []const u8) !void {
-    ui.printBanner(model_path);
+fn handleRun(allocator: std.mem.Allocator, model_path: []const u8, opts: CliOptions) !void {
+    ui.printBanner(model_path, opts.power_mode);
     std.debug.print("{s}Interactive session started. Type 'exit' to quit.{s}\n\n", .{ ui.Ansi.dim, ui.Ansi.reset });
 
     var arena = try memory.Arena.init(4 * 1024 * 1024);
@@ -196,6 +319,12 @@ fn handleRun(allocator: std.mem.Allocator, model_path: []const u8) !void {
     var tok = try Tokenizer.initWithVocab(allocator, &mock_vocab, .{});
     defer tok.deinit();
 
+    const gov_cfg: GovernanceConfig = switch (opts.governance) {
+        .strict => .{ .tau_d = 2.5, .tau_t = 0.5 },
+        .balanced => .{ .tau_d = 10.0, .tau_t = 0.01 },
+        .permissive => .{ .tau_d = 20.0, .tau_t = 0.001 },
+    };
+
     var session = try SlmSession.init(
         &arena,
         allocator,
@@ -204,10 +333,17 @@ fn handleRun(allocator: std.mem.Allocator, model_path: []const u8) !void {
             .d_model = 64,
             .d_ff = 128,
             .max_seq_len = 256,
+            .thermal_cfg = .{
+                .mode = opts.power_mode,
+                .max_memory_mb = opts.max_memory_mb,
+            },
         },
         tok,
-        .{ .temperature = 0.0 },
-        .{ .tau_d = 10.0, .tau_t = 0.01 },
+        .{
+            .temperature = opts.temperature,
+            .top_p = opts.top_p,
+        },
+        gov_cfg,
     );
     defer session.deinit();
 
@@ -223,6 +359,13 @@ fn handleRun(allocator: std.mem.Allocator, model_path: []const u8) !void {
         if (std.mem.eql(u8, trimmed, "exit") or std.mem.eql(u8, trimmed, "quit")) {
             std.debug.print("Exiting session.\n", .{});
             break;
+        }
+
+        // Show random trivia if waiting
+        if (opts.show_facts) {
+            const seed = Clock.nowNanoseconds() +% @as(u64, @intCast(trimmed.len));
+            const fact = vectloki.facts.getRandomFact(seed);
+            ui.printTriviaFact(fact);
         }
 
         std.debug.print("{s}Assistant ❯{s} ", .{ ui.Ansi.green, ui.Ansi.reset });
@@ -243,6 +386,6 @@ fn handleRun(allocator: std.mem.Allocator, model_path: []const u8) !void {
         std.debug.print("\n", .{});
 
         const snap = session.getTelemetry(latest_eval);
-        ui.printTelemetryBar(snap);
+        ui.printTelemetryBar(snap, opts.power_mode);
     }
 }

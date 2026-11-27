@@ -20,6 +20,10 @@ const GovernanceBridge = governance_mod.GovernanceBridge;
 const GovernanceConfig = governance_mod.GovernanceConfig;
 const TelemetrySnapshot = governance_mod.TelemetrySnapshot;
 
+const thermal_mod = @import("thermal.zig");
+const ThermalGovernor = thermal_mod.ThermalGovernor;
+const ThermalConfig = thermal_mod.ThermalConfig;
+
 const Clock = struct {
     const MachTimebaseInfo = extern struct {
         numer: u32,
@@ -61,6 +65,7 @@ pub const SlmConfig = struct {
     num_kv_heads: usize = 2,
     num_layers: usize = 2,
     max_seq_len: usize = 512,
+    thermal_cfg: ThermalConfig = .{},
 };
 
 pub const GenerationStepResult = struct {
@@ -80,6 +85,7 @@ pub const SlmSession = struct {
     tokenizer: Tokenizer,
     sampler: Sampler,
     governance: GovernanceBridge,
+    governor: ThermalGovernor,
 
     // Internal working buffers carved from Arena
     hidden_state: []f32,
@@ -95,6 +101,10 @@ pub const SlmSession = struct {
         sampler_cfg: SamplerConfig,
         gov_cfg: GovernanceConfig,
     ) !SlmSession {
+        // Enforce edge memory safety ceiling before allocation
+        var gov = ThermalGovernor.init(slm_cfg.thermal_cfg);
+        try gov.verifyMemoryBudget(arena.total_capacity);
+
         // Allocate paged KV pool (e.g. 128 blocks * 16 tokens = 2048 tokens capacity)
         const total_blocks = (slm_cfg.max_seq_len + paged_kv.BLOCK_SIZE - 1) / paged_kv.BLOCK_SIZE + 32;
         const kv_pool = try paged_kv.PagedKvPool.init(arena, total_blocks);
@@ -106,7 +116,7 @@ pub const SlmSession = struct {
         const logits = try arena.allocateSlice(f32, slm_cfg.vocab_size);
         @memset(logits, 0.0);
 
-        const gov = try GovernanceBridge.init(allocator, slm_cfg.d_model, gov_cfg);
+        const gov_bridge = try GovernanceBridge.init(allocator, slm_cfg.d_model, gov_cfg);
 
         return SlmSession{
             .cfg = slm_cfg,
@@ -116,7 +126,8 @@ pub const SlmSession = struct {
             .seq_state = seq_state,
             .tokenizer = tok,
             .sampler = Sampler.init(sampler_cfg),
-            .governance = gov,
+            .governance = gov_bridge,
+            .governor = gov,
             .hidden_state = hidden,
             .logits_buf = logits,
             .emitted_tokens = .empty,
@@ -195,6 +206,9 @@ pub const SlmSession = struct {
 
         const token_str = self.tokenizer.decodeToken(next_token, &self.char_scratch);
 
+        // 5. Apply adaptive edge thermal pacing (cool-down pause to protect mobile SoC)
+        self.governor.pace();
+
         return GenerationStepResult{
             .token_id = next_token,
             .token_str = token_str,
@@ -267,6 +281,7 @@ test "vectloki.generator: autoregressive SLM prefill, decoding loop, and KV virt
             .d_model = 32,
             .d_ff = 64,
             .max_seq_len = 128,
+            .thermal_cfg = .{ .mode = .performance },
         },
         tok,
         .{ .temperature = 0.0 }, // Greedy deterministic
