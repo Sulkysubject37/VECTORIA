@@ -136,9 +136,10 @@ pub const GgufFile = struct {
         }
 
         // Parse Tensor Information Headers
-        const tensors = allocator.alloc(TensorDescriptor, tensor_count) catch return GgufError.UnexpectedEof;
-        var t_idx: u64 = 0;
-        while (t_idx < tensor_count) : (t_idx += 1) {
+        const count_usize: usize = std.math.cast(usize, tensor_count) orelse return GgufError.UnexpectedEof;
+        const tensors = allocator.alloc(TensorDescriptor, count_usize) catch return GgufError.UnexpectedEof;
+        var t_idx: usize = 0;
+        while (t_idx < count_usize) : (t_idx += 1) {
             const name = try stream.readString();
             const n_dims = try stream.readU32();
             if (n_dims > 4) return GgufError.UnexpectedEof;
@@ -178,7 +179,7 @@ pub const GgufFile = struct {
         if (data_offset > buffer.len) return GgufError.UnexpectedEof;
 
         for (tensors) |*t| {
-            const abs_offset = data_offset + t.offset;
+            const abs_offset = std.math.cast(usize, data_offset + t.offset) orelse return GgufError.UnexpectedEof;
             if (abs_offset + t.byte_size > buffer.len) return GgufError.UnexpectedEof;
             t.data_ptr = buffer.ptr + abs_offset;
         }
