@@ -101,6 +101,12 @@ jobs:
         if: matrix.emulated_run
         uses: docker/setup-qemu-action@v3
 
+      - name: "Install AArch64 Cross-glibc Runtime Libraries"
+        if: matrix.emulated_run
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y libc6-arm64-cross
+
       - name: Verify Toolchain
         run: zig version
 
@@ -111,6 +117,8 @@ jobs:
 
       - name: "Run Emulated Architecture Tests (via QEMU)"
         if: matrix.emulated_run
+        env:
+          QEMU_LD_PREFIX: /usr/aarch64-linux-gnu
         run: zig build test -Dtarget=${{ matrix.target }}
 
       - name: "Compile Vectorius Companion Binary (ARM32)"
