@@ -24,21 +24,21 @@ VECTORIA defines Numerical Truth purely in terms of its execution model. Truth i
 
 ## 3. The Gold Standard
 
-The ultimate authority on correctness within VECTORIA is the **Scalar C++ Reference Implementation**.
+The ultimate authority on correctness within VECTORIA is the **Deterministic Scalar Reference Implementation**.
 
-*   **Location:** `core/src/kernels/*_ref.cpp`
-*   **Type:** Serial, scalar, single-precision (FP32) C++.
+*   **Location:** `core/tensor.zig`, `core/threadpool.zig`, `vectorium/transformer.zig`
+*   **Type:** Serial, scalar, single-precision (FP32) Zig.
 *   **Properties:** 
-    *   No SIMD instructions.
-    *   Strictly defined loop order.
-    *   Standard C++ arithmetic operators.
+    *   No SIMD vector instructions.
+    *   Strictly defined loop order and fixed accumulation hierarchy.
+    *   Standard IEEE-754 arithmetic operators.
 
 **Why this is the Gold Standard:**
 1.  **Auditability:** The code is readable and maps directly to the algebraic definition of the operation.
-2.  **Portability:** It executes with maximum consistency across different compilers and architectures, serving as the stable baseline.
-3.  **Stability:** It is immune to platform-specific reordering or instruction fusion (except where allowed by standard C++ compliance).
+2.  **Portability:** It executes with bitwise consistency across different compilers and architectures, serving as the stable baseline.
+3.  **Stability:** It is immune to platform-specific reordering or instruction fusion.
 
-Any optimized kernel (SIMD, Assembly) or lowered representation (CoreML) is considered "correct" only insofar as it deviates from this Reference Standard by an acceptable, bounded margin. The Reference Standard never deviates; it *is* the definition.
+Any optimized kernel (SIMD, Assembly, Metal GPU) or lowered representation is considered "correct" only insofar as it deviates from this Reference Standard by an acceptable, bounded margin. The Reference Standard never deviates; it *is* the definition.
 
 ## 4. Determinism Guarantees
 
