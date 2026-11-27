@@ -173,7 +173,7 @@ fn benchmarkMemory(timebase: MachTimebaseInfo) !void {
     var arena = try memory.Arena.init(64 * 1024 * 1024);
     defer arena.deinit();
 
-    const is_page_aligned = (@intFromPtr(arena.base_ptr) % memory.Arena.APPLE_PAGE_SIZE) == 0;
+    const is_page_aligned = (@intFromPtr(arena.base_ptr) % arena.page_size) == 0;
     if (!is_page_aligned) return error.NotPageAligned;
 
     const slice1 = try arena.allocateSlice(f32, 1024);

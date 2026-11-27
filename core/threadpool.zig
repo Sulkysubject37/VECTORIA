@@ -63,7 +63,7 @@ else
                     var sum: f32 = 0.0;
                     for (0..@intCast(k)) |p| sum += a[r * @as(usize, @intCast(k)) + p] * b[p * @as(usize, @intCast(n)) + col];
                     var acc = alpha * sum + beta * c[r * @as(usize, @intCast(n)) + col];
-                    if (bias != undefined and bias != @as([*]const f32, @ptrFromInt(0))) acc += bias[col];
+                    if (@intFromPtr(bias) != 0) acc += bias[col];
                     if (epilogue_mode == 2) acc = @max(0.0, acc); // ReLU
                     c[r * @as(usize, @intCast(n)) + col] = acc;
                 }

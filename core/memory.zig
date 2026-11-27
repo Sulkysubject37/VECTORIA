@@ -8,25 +8,26 @@ pub const MemoryError = error{
 };
 
 pub const Arena = struct {
-    base_ptr: [*]align(APPLE_PAGE_SIZE) u8,
+    base_ptr: [*]align(std.heap.page_size_min) u8,
     total_capacity: usize,
     used_offset: usize,
     page_size: usize,
 
     pub const DEFAULT_ALIGNMENT: usize = 64; // 64-byte cache-line & AVX/NEON boundary
+    pub const PAGE_SIZE: usize = std.heap.page_size_min;
     pub const APPLE_PAGE_SIZE: usize = 16384; // 16 KB hardware page size on Apple Silicon
 
     /// Initializes a page-aligned bump-pointer arena with a fixed capacity.
     /// Memory is mapped directly from the OS kernel using mmap to ensure clean page boundaries.
     pub fn init(capacity_bytes: usize) !Arena {
         const builtin = @import("builtin");
-        const page_size = APPLE_PAGE_SIZE;
+        const page_size = std.heap.page_size_min;
         // Round capacity up to the nearest multiple of the page size
         const aligned_capacity = (capacity_bytes + page_size - 1) & ~(page_size - 1);
 
         if (builtin.os.tag == .freestanding) {
             const StaticPool = struct {
-                var pool: [1024 * 1024]u8 align(APPLE_PAGE_SIZE) = undefined;
+                var pool: [1024 * 1024]u8 align(std.heap.page_size_min) = undefined;
                 var used: bool = false;
             };
             if (StaticPool.used or aligned_capacity > StaticPool.pool.len) {
@@ -254,7 +255,7 @@ test "core.memory: Arena page alignment, 64-byte SIMD alignment, and bump reset"
     defer arena.deinit();
 
     // 1. Page alignment
-    const is_page_aligned = (@intFromPtr(arena.base_ptr) % Arena.APPLE_PAGE_SIZE) == 0;
+    const is_page_aligned = (@intFromPtr(arena.base_ptr) % arena.page_size) == 0;
     try std.testing.expect(is_page_aligned);
 
     // 2. 64-byte alignment on allocations

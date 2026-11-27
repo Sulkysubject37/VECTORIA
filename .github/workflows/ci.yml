@@ -1,0 +1,157 @@
+name: VECTORIA CI
+
+on:
+  push:
+    branches: [ "**" ]
+  pull_request:
+    branches: [ "**" ]
+
+jobs:
+  native-validation:
+    name: Native Verification (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Zig Compiler
+        uses: mlugg/setup-zig@v1
+        with:
+          version: master
+
+      - name: Verify Toolchain
+        run: zig version
+
+      - name: Run Repo-Wide Test Suite (Core, Vectorium, Vectorius, Vectorion)
+        run: zig build test
+
+      - name: Run Core Substrate Tests
+        run: zig build test-core
+
+      - name: Run Vectorium (V_m) Tests
+        run: zig build test-vectorium
+
+      - name: Run Vectorius (V_s) Tests
+        run: zig build test-vectorius
+
+      - name: Run Vectorion (V_n) Tests
+        run: zig build test-vectorion
+
+      - name: Run Vectorius 1 kHz Real-Time Robotic Benchmark
+        run: zig build bench-vectorius
+
+      - name: Run Vectorion Safety-Critical 10k Cycle Benchmark
+        run: zig build bench-vectorion
+
+      - name: Run Unified Vectorium Performance Suite (macOS)
+        if: matrix.os == 'macos-latest'
+        run: zig build bench
+
+  cross-compile-validation:
+    name: Multi-Arch & Emulation Verification (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Zig Compiler
+        uses: mlugg/setup-zig@v1
+        with:
+          version: master
+
+      - name: Install QEMU User Static Emulation
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y qemu-user-static binfmt-support
+
+      - name: Verify Toolchain
+        run: zig version
+
+      - name: Cross-Compile Validation: x86_64 Linux
+        run: zig build check -Dtarget=x86_64-linux-gnu
+
+      - name: Cross-Compile Validation: AArch64 Linux
+        run: zig build check -Dtarget=aarch64-linux-gnu
+
+      - name: Cross-Compile Validation: ARM32 Embedded Linux
+        run: zig build check -Dtarget=arm-linux-gnueabihf
+
+      - name: Run Emulated AArch64 Linux Test Suite (via QEMU)
+        run: zig build test -Dtarget=aarch64-linux-gnu
+
+      - name: Cross-Compile Vectorius (ARM32 Cortex-A Linux)
+        run: cd vectorius && zig build -Dtarget=arm-linux-gnueabihf
+
+      - name: Cross-Compile Vectorius (Baremetal Cortex-M7 Freestanding)
+        run: cd vectorius && zig build -Dtarget=thumb-freestanding-eabihf -Dcpu=cortex_m7
+
+      - name: Cross-Compile Vectorius (Baremetal Cortex-R5 Freestanding)
+        run: cd vectorius && zig build -Dtarget=arm-freestanding-eabihf -Dcpu=cortex_r5
+
+      - name: Cross-Compile Vectorion (Safety-Critical Freestanding Cortex-M7 DAL A)
+        run: cd vectorion && zig build -Dtarget=thumb-freestanding-eabihf -Dcpu=cortex_m7
+
+      - name: Cross-Compile Vectorion (Safety-Critical Freestanding Cortex-R5 DAL A)
+        run: cd vectorion && zig build -Dtarget=arm-freestanding-eabihf -Dcpu=cortex_r5
+
+      - name: Verify Zero-Libc Static Artifacts
+        run: |
+          test -f vectorius/zig-out/lib/libvectorius.a
+          test -f vectorion/zig-out/lib/libvectorion.a
+
+  tooling-validation:
+    name: Trace & Tooling Validation (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Create Sample Execution Trace
+        run: |
+          echo '[
+            {"type": "GraphCompilation", "timestamp_ns": 0, "node_id": -1, "details": "Start | Mode: Research"},
+            {"type": "MemoryAllocation", "timestamp_ns": 100, "node_id": 0, "details": "1024 bytes"},
+            {"type": "MemoryAllocation", "timestamp_ns": 200, "node_id": 1, "details": "1024 bytes"},
+            {"type": "MemoryAllocation", "timestamp_ns": 300, "node_id": 2, "details": "1024 bytes"},
+            {"type": "GraphCompilation", "timestamp_ns": 400, "node_id": -1, "details": "End"},
+            {"type": "NodeExecutionStart", "timestamp_ns": 1000, "node_id": 2, "details": ""},
+            {"type": "KernelDispatch", "timestamp_ns": 1100, "node_id": 2, "details": "SIMD [ARM64] | Inputs: [0, 1]"},
+            {"type": "NodeExecutionEnd", "timestamp_ns": 1200, "node_id": 2, "details": ""}
+          ]' > sample_trace.json
+
+      - name: Run Trace Analysis
+        run: python3 tools/trace/trace_analyzer.py sample_trace.json
+
+      - name: Run Trace Diff (Pass)
+        run: python3 tools/trace/trace_diff.py sample_trace.json sample_trace.json
+
+      - name: Run Trace Diff (Fail)
+        run: |
+          echo '[{"type": "GraphCompilation", "timestamp_ns": 0, "node_id": -1, "details": "Start"}]' > altered_trace.json
+          if python3 tools/trace/trace_diff.py sample_trace.json altered_trace.json; then
+            echo "Trace diff should have failed"
+            exit 1
+          else
+            echo "Trace diff failed as expected"
+          fi
+
+      - name: Generate Visualization Artifacts
+        run: python3 tools/trace/trace_viz.py sample_trace.json ci_artifact_${{ matrix.os }}
+
+      - name: Upload Visualizations
+        uses: actions/upload-artifact@v4
+        with:
+          name: tooling-visualizations-${{ matrix.os }}
+          path: ci_artifact_${{ matrix.os }}_*

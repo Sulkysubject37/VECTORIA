@@ -4,12 +4,15 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    const is_freestanding = target.result.os.tag == .freestanding;
+    const link_libc = !is_freestanding;
+
     // Substrate Module
     const mod_core = b.createModule(.{
         .root_source_file = b.path("core/core.zig"),
         .target = target,
         .optimize = optimize,
-        .link_libc = true,
+        .link_libc = link_libc,
     });
     if (target.result.cpu.arch == .aarch64) {
         mod_core.addAssemblyFile(b.path("core/asm/gemm_tiled_8x8_neon.S"));
@@ -32,7 +35,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("vectorium/vectorium.zig"),
         .target = target,
         .optimize = optimize,
-        .link_libc = true,
+        .link_libc = link_libc,
     });
     mod_vectorium.addImport("core", mod_core);
 
@@ -46,7 +49,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("vectorius/vectorius.zig"),
         .target = target,
         .optimize = optimize,
-        .link_libc = true,
+        .link_libc = link_libc,
     });
     mod_vectorius.addImport("core", mod_core);
 
@@ -60,7 +63,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("vectorion/vectorion.zig"),
         .target = target,
         .optimize = optimize,
-        .link_libc = true,
+        .link_libc = link_libc,
     });
     mod_vectorion.addImport("core", mod_core);
 
@@ -76,22 +79,82 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_vectorius_tests.step);
     test_step.dependOn(&run_vectorion_tests.step);
 
-    // Unified Benchmark Suite
-    const mod_bench = b.createModule(.{
-        .root_source_file = b.path("vectorium/benchmark.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-    });
-    mod_bench.addImport("core", mod_core);
-    mod_bench.linkFramework("Metal", .{});
-    mod_bench.linkFramework("MetalPerformanceShaders", .{});
-    mod_bench.linkFramework("Foundation", .{});
-    const exe_bench = b.addExecutable(.{
-        .name = "vectorium_benchmark",
-        .root_module = mod_bench,
-    });
-    const run_bench = b.addRunArtifact(exe_bench);
-    const step_bench = b.step("bench", "Run Unified Vectorium Benchmark Suite");
-    step_bench.dependOn(&run_bench.step);
+    // Compilation validation step (compiles all unit tests and modules across architectures without host execution)
+    const step_check = b.step("check", "Compile all unit tests and components without executing");
+    step_check.dependOn(&core_tests.step);
+    step_check.dependOn(&vectorium_tests.step);
+    step_check.dependOn(&vectorius_tests.step);
+    step_check.dependOn(&vectorion_tests.step);
+
+    // Granular component test steps
+    const step_test_core = b.step("test-core", "Run Core substrate unit tests");
+    step_test_core.dependOn(&run_core_tests.step);
+
+    const step_test_vectorium = b.step("test-vectorium", "Run Vectorium (V_m) unit tests");
+    step_test_vectorium.dependOn(&run_vectorium_tests.step);
+
+    const step_test_vectorius = b.step("test-vectorius", "Run Vectorius (V_s) unit tests");
+    step_test_vectorius.dependOn(&run_vectorius_tests.step);
+
+    const step_test_vectorion = b.step("test-vectorion", "Run Vectorion (V_n) unit tests");
+    step_test_vectorion.dependOn(&run_vectorion_tests.step);
+
+    if (!is_freestanding) {
+        // Vectorius Benchmark Step
+        const mod_bench_vectorius = b.createModule(.{
+            .root_source_file = b.path("vectorius/benchmark.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = link_libc,
+        });
+        mod_bench_vectorius.addImport("core", mod_core);
+        mod_bench_vectorius.addImport("vectorius.zig", mod_vectorius);
+        const exe_bench_vectorius = b.addExecutable(.{
+            .name = "vectorius_benchmark",
+            .root_module = mod_bench_vectorius,
+        });
+        const run_bench_vectorius = b.addRunArtifact(exe_bench_vectorius);
+        const step_bench_vectorius = b.step("bench-vectorius", "Run Real-Time Robotics (V_s) Benchmark");
+        step_bench_vectorius.dependOn(&run_bench_vectorius.step);
+
+        // Vectorion Benchmark Step
+        const mod_bench_vectorion = b.createModule(.{
+            .root_source_file = b.path("vectorion/benchmark.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = link_libc,
+        });
+        mod_bench_vectorion.addImport("core", mod_core);
+        mod_bench_vectorion.addImport("vectorion.zig", mod_vectorion);
+        const exe_bench_vectorion = b.addExecutable(.{
+            .name = "vectorion_benchmark",
+            .root_module = mod_bench_vectorion,
+        });
+        const run_bench_vectorion = b.addRunArtifact(exe_bench_vectorion);
+        const step_bench_vectorion = b.step("bench-vectorion", "Run Safety-Critical (V_n) Benchmark");
+        step_bench_vectorion.dependOn(&run_bench_vectorion.step);
+
+        // Unified Vectorium Benchmark Suite
+        const mod_bench = b.createModule(.{
+            .root_source_file = b.path("vectorium/benchmark.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = link_libc,
+        });
+        mod_bench.addImport("core", mod_core);
+        if (target.result.os.tag == .macos) {
+            mod_bench.linkFramework("Metal", .{});
+            mod_bench.linkFramework("MetalPerformanceShaders", .{});
+            mod_bench.linkFramework("Foundation", .{});
+        }
+        const exe_bench = b.addExecutable(.{
+            .name = "vectorium_benchmark",
+            .root_module = mod_bench,
+        });
+        const run_bench = b.addRunArtifact(exe_bench);
+        const step_bench = b.step("bench", "Run Unified Vectorium Benchmark Suite");
+        step_bench.dependOn(&run_bench.step);
+        const step_bench_vectorium = b.step("bench-vectorium", "Run Unified Vectorium Benchmark Suite");
+        step_bench_vectorium.dependOn(&run_bench.step);
+    }
 }

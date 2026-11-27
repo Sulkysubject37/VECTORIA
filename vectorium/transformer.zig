@@ -1,68 +1,146 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const memory = @import("memory.zig");
 const router = @import("router.zig");
 const threadpool = @import("threadpool.zig");
 
 // ============================================================================
-// DATA PLANE: Hand-Crafted ARM64 NEON Assembly Microkernels
+// DATA PLANE: Hand-Crafted ARM64 NEON Assembly Microkernels (with Cross-Arch Fallbacks)
 // ============================================================================
 
-extern "c" fn vectorium_gemm_tiled_8x8_f32_neon(
-    a: [*]const f32,
-    b: [*]const f32,
-    c: [*]f32,
-    m: u64,
-    n: u64,
-    k: u64,
-    lda: u64,
-    ldb: u64,
-    ldc: u64,
-    alpha: f32,
-    beta: f32,
-) c_int;
+const core = @import("core");
+const vectorium_gemm_tiled_8x8_f32_neon = core.threadpool.vectorium_gemm_tiled_8x8_f32_neon;
+const vectorium_gemm_fused_epilogue_f32_neon = core.threadpool.vectorium_gemm_fused_epilogue_f32_neon;
 
-extern "c" fn vectorium_gemm_fused_epilogue_f32_neon(
-    a: [*]const f32,
-    b: [*]const f32,
-    c: [*]f32,
-    m: u64,
-    n: u64,
-    k: u64,
-    lda: u64,
-    ldb: u64,
-    ldc: u64,
-    bias: [*]const f32,
-    epilogue_mode: u64,
-    alpha: f32,
-    beta: f32,
-) c_int;
+const vectorium_layernorm_f32_neon = if (builtin.cpu.arch == .aarch64)
+    struct {
+        extern "c" fn vectorium_layernorm_f32_neon(
+            input: [*]const f32,
+            residual: ?[*]const f32,
+            output: [*]f32,
+            gamma: [*]const f32,
+            beta: [*]const f32,
+            rows: u64,
+            cols: u64,
+            eps: f32,
+        ) void;
+    }.vectorium_layernorm_f32_neon
+else
+    struct {
+        fn f(
+            input: [*]const f32,
+            residual: ?[*]const f32,
+            output: [*]f32,
+            gamma: [*]const f32,
+            beta: [*]const f32,
+            rows: u64,
+            cols: u64,
+            eps: f32,
+        ) void {
+            const c_usize: usize = @intCast(cols);
+            for (0..@intCast(rows)) |r| {
+                const offset = r * c_usize;
+                var mean: f32 = 0.0;
+                for (0..c_usize) |c| {
+                    var val = input[offset + c];
+                    if (residual) |res| val += res[offset + c];
+                    mean += val;
+                }
+                mean /= @as(f32, @floatFromInt(c_usize));
 
-extern "c" fn vectorium_layernorm_f32_neon(
-    input: [*]const f32,
-    residual: ?[*]const f32,
-    output: [*]f32,
-    gamma: [*]const f32,
-    beta: [*]const f32,
-    rows: u64,
-    cols: u64,
-    eps: f32,
-) void;
+                var variance: f32 = 0.0;
+                for (0..c_usize) |c| {
+                    var val = input[offset + c];
+                    if (residual) |res| val += res[offset + c];
+                    const diff = val - mean;
+                    variance += diff * diff;
+                }
+                variance /= @as(f32, @floatFromInt(c_usize));
+                const inv_std = 1.0 / @sqrt(variance + eps);
 
-extern "c" fn vectorium_softmax_f32_neon(
-    input: [*]const f32,
-    output: [*]f32,
-    rows: u64,
-    cols: u64,
-) void;
+                for (0..c_usize) |c| {
+                    var val = input[offset + c];
+                    if (residual) |res| val += res[offset + c];
+                    output[offset + c] = ((val - mean) * inv_std) * gamma[c] + beta[c];
+                }
+            }
+        }
+    }.f;
 
-extern "c" fn vectorium_attention_scores_f32_neon(
-    q: [*]const f32,
-    k: [*]const f32,
-    scores: [*]f32,
-    seq_len: u64,
-    d_model: u64,
-    scale: f32,
-) void;
+const vectorium_softmax_f32_neon = if (builtin.cpu.arch == .aarch64)
+    struct {
+        extern "c" fn vectorium_softmax_f32_neon(
+            input: [*]const f32,
+            output: [*]f32,
+            rows: u64,
+            cols: u64,
+        ) void;
+    }.vectorium_softmax_f32_neon
+else
+    struct {
+        fn f(
+            input: [*]const f32,
+            output: [*]f32,
+            rows: u64,
+            cols: u64,
+        ) void {
+            const c_usize: usize = @intCast(cols);
+            for (0..@intCast(rows)) |r| {
+                const offset = r * c_usize;
+                var max_val: f32 = -std.math.inf(f32);
+                for (0..c_usize) |c| {
+                    if (input[offset + c] > max_val) max_val = input[offset + c];
+                }
+
+                var sum_exp: f32 = 0.0;
+                for (0..c_usize) |c| {
+                    const exp_val = @exp(input[offset + c] - max_val);
+                    output[offset + c] = exp_val;
+                    sum_exp += exp_val;
+                }
+
+                const inv_sum = 1.0 / sum_exp;
+                for (0..c_usize) |c| {
+                    output[offset + c] *= inv_sum;
+                }
+            }
+        }
+    }.f;
+
+const vectorium_attention_scores_f32_neon = if (builtin.cpu.arch == .aarch64)
+    struct {
+        extern "c" fn vectorium_attention_scores_f32_neon(
+            q: [*]const f32,
+            k: [*]const f32,
+            scores: [*]f32,
+            seq_len: u64,
+            d_model: u64,
+            scale: f32,
+        ) void;
+    }.vectorium_attention_scores_f32_neon
+else
+    struct {
+        fn f(
+            q: [*]const f32,
+            k: [*]const f32,
+            scores: [*]f32,
+            seq_len: u64,
+            d_model: u64,
+            scale: f32,
+        ) void {
+            const s_usize: usize = @intCast(seq_len);
+            const d_usize: usize = @intCast(d_model);
+            for (0..s_usize) |i| {
+                for (0..s_usize) |j| {
+                    var dot: f32 = 0.0;
+                    for (0..d_usize) |d| {
+                        dot += q[i * d_usize + d] * k[j * d_usize + d];
+                    }
+                    scores[i * s_usize + j] = dot * scale;
+                }
+            }
+        }
+    }.f;
 
 // ============================================================================
 // CONTROL PLANE: Zig Graph, Memory & Tensor Orchestration

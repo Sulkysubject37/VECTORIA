@@ -164,45 +164,60 @@ const builtin = @import("builtin");
 // ----------------------------------------------------------------------------
 // ARM64 NEON Assembly Data Plane (pack_128byte_soa_neon.S - AArch64 only)
 // ----------------------------------------------------------------------------
-extern "c" fn vectorium_pack_8x4_fp32_soa_neon(
-    src: [*]const f32,
-    dst: [*]f32,
-    M: u64,
-    K: u64,
-    lda: u64,
-) void;
+const vectorium_pack_8x4_fp32_soa_neon = if (builtin.cpu.arch == .aarch64)
+    struct {
+        extern "c" fn vectorium_pack_8x4_fp32_soa_neon(src: [*]const f32, dst: [*]f32, M: u64, K: u64, lda: u64) void;
+    }.vectorium_pack_8x4_fp32_soa_neon
+else
+    struct {
+        fn f(src: [*]const f32, dst: [*]f32, M: u64, K: u64, lda: u64) void {
+            _ = src; _ = dst; _ = M; _ = K; _ = lda;
+        }
+    }.f;
 
-extern "c" fn vectorium_unpack_8x4_fp32_soa_neon(
-    src: [*]const f32,
-    dst: [*]f32,
-    M: u64,
-    K: u64,
-    lda: u64,
-) void;
+const vectorium_unpack_8x4_fp32_soa_neon = if (builtin.cpu.arch == .aarch64)
+    struct {
+        extern "c" fn vectorium_unpack_8x4_fp32_soa_neon(src: [*]const f32, dst: [*]f32, M: u64, K: u64, lda: u64) void;
+    }.vectorium_unpack_8x4_fp32_soa_neon
+else
+    struct {
+        fn f(src: [*]const f32, dst: [*]f32, M: u64, K: u64, lda: u64) void {
+            _ = src; _ = dst; _ = M; _ = K; _ = lda;
+        }
+    }.f;
 
-extern "c" fn vectorium_pack_8x8_fp16_soa_neon(
-    src: [*]const u16,
-    dst: [*]u16,
-    M: u64,
-    K: u64,
-    lda: u64,
-) void;
+const vectorium_pack_8x8_fp16_soa_neon = if (builtin.cpu.arch == .aarch64)
+    struct {
+        extern "c" fn vectorium_pack_8x8_fp16_soa_neon(src: [*]const u16, dst: [*]u16, M: u64, K: u64, lda: u64) void;
+    }.vectorium_pack_8x8_fp16_soa_neon
+else
+    struct {
+        fn f(src: [*]const u16, dst: [*]u16, M: u64, K: u64, lda: u64) void {
+            _ = src; _ = dst; _ = M; _ = K; _ = lda;
+        }
+    }.f;
 
-extern "c" fn vectorium_f32_to_f16_neon(
-    src: [*]const f32,
-    dst: [*]u16,
-    count: u64,
-) void;
+const vectorium_f32_to_f16_neon = if (builtin.cpu.arch == .aarch64)
+    struct {
+        extern "c" fn vectorium_f32_to_f16_neon(src: [*]const f32, dst: [*]u16, count: u64) void;
+    }.vectorium_f32_to_f16_neon
+else
+    struct {
+        fn f(src: [*]const f32, dst: [*]u16, count: u64) void {
+            _ = src; _ = dst; _ = count;
+        }
+    }.f;
 
-extern "c" fn vectorium_spatial_area_pool2d_neon(
-    src: [*]const f32,
-    dst: [*]f32,
-    in_w: u64,
-    out_h: u64,
-    out_w: u64,
-    pool_h: u64,
-    pool_w: u64,
-) void;
+const vectorium_spatial_area_pool2d_neon = if (builtin.cpu.arch == .aarch64)
+    struct {
+        extern "c" fn vectorium_spatial_area_pool2d_neon(src: [*]const f32, dst: [*]f32, in_w: u64, out_h: u64, out_w: u64, pool_h: u64, pool_w: u64) void;
+    }.vectorium_spatial_area_pool2d_neon
+else
+    struct {
+        fn f(src: [*]const f32, dst: [*]f32, in_w: u64, out_h: u64, out_w: u64, pool_h: u64, pool_w: u64) void {
+            _ = src; _ = dst; _ = in_w; _ = out_h; _ = out_w; _ = pool_h; _ = pool_w;
+        }
+    }.f;
 
 pub fn pack8x4Fp32SoA(src: []const f32, dst: []f32, M: usize, K: usize, lda: usize) void {
     std.debug.assert(M % 8 == 0);

@@ -1,6 +1,8 @@
-name: Vectorium Performance Benchmarks
+name: VECTORIA Performance Benchmarks
 
 on:
+  push:
+    branches: [ "**" ]
   workflow_dispatch:
   schedule:
     - cron: '0 0 * * 0'
@@ -21,5 +23,11 @@ jobs:
       - name: Verify Toolchain
         run: zig version
 
-      - name: Execute Unified Benchmark Suite
+      - name: Execute Vectorius (V_s) Robotic Benchmark
+        run: zig build bench-vectorius
+
+      - name: Execute Vectorion (V_n) Safety Benchmark
+        run: zig build bench-vectorion
+
+      - name: Execute Unified Vectorium (V_m) Benchmark Suite
         run: zig build bench

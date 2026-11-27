@@ -22,6 +22,7 @@ pub fn build(b: *std.Build) void {
         mod_core.addAssemblyFile(b.path("../core/asm/softmax_neon.S"));
         mod_core.addAssemblyFile(b.path("../core/asm/attention_scores_neon.S"));
         mod_core.addAssemblyFile(b.path("../core/asm/rlcs_sensors_neon.S"));
+        mod_core.addAssemblyFile(b.path("../core/asm/spatial_area_neon.S"));
     }
 
     // Vectorion Module
