@@ -1,0 +1,15 @@
+# GitHub Linguist Language Configuration
+*.zig linguist-language=Zig
+*.metal linguist-language=Metal
+*.S linguist-language=Assembly
+*.py linguist-language=Python
+*.swift linguist-language=Swift
+
+# Force explicit LF normalization
+* text=auto eol=lf
+*.S text eol=lf
+*.zig text eol=lf
+*.metal text eol=lf
+*.py text eol=lf
+*.swift text eol=lf
+*.md text eol=lf
