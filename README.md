@@ -1,10 +1,10 @@
-# VECTORIA ($V$)
+# VECTORIA ($\mathcal{V}$)
 
 **Deterministic, Inspectable Computational Kernel Framework & Runtime Substrate**
 
-`VECTORIA` ($V$) provides deterministic computational kernels, page-aligned unified memory management, and representation-level runtime governance across three specialized deployment domains: Edge AI ($V_m$), Robotics ($V_s$), and Safety-Critical systems ($V_n$).
+`VECTORIA` ($\mathcal{V}$) provides deterministic computational kernels, page-aligned unified memory management, and representation-level runtime governance across three specialized deployment domains: Edge AI ($\mathcal{V}_m$), Robotics ($\mathcal{V}_s$), and Safety-Critical systems ($\mathcal{V}_n$).
 
-$$\mathcal{V} = \left\{ \mathcal{V}_m, \mathcal{V}_s, \mathcal{V}_n \right\}$$
+$$\mathcal{V} = \left\lbrace \mathcal{V}_m, \mathcal{V}_s, \mathcal{V}_n \right\rbrace$$
 
 ---
 
