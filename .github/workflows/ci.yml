@@ -71,13 +71,13 @@ jobs:
       - name: Verify Toolchain
         run: zig version
 
-      - name: Cross-Compile Validation: x86_64 Linux
+      - name: "Cross-Compile Validation: x86_64 Linux"
         run: zig build check -Dtarget=x86_64-linux-gnu
 
-      - name: Cross-Compile Validation: AArch64 Linux
+      - name: "Cross-Compile Validation: AArch64 Linux"
         run: zig build check -Dtarget=aarch64-linux-gnu
 
-      - name: Cross-Compile Validation: ARM32 Embedded Linux
+      - name: "Cross-Compile Validation: ARM32 Embedded Linux"
         run: zig build check -Dtarget=arm-linux-gnueabihf
 
       - name: Run Emulated AArch64 Linux Test Suite (via QEMU)
