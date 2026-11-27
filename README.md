@@ -26,7 +26,9 @@ $$\mathcal{V} = \left\lbrace \mathcal{V}_m, \mathcal{V}_s, \mathcal{V}_n \right\
 ```
 VECTORIA (V)/
 ├── core/                   # Shared hardware substrate & assembly microkernels
-├── vectorium/ (V_m)        # Edge AI & Small Language Model (SLM) inference runtime
+├── vectorium/ (V_m)        # Edge AI & Small Language Model (SLM) computational engine
+├── vectloki/               # SLM representation bridge (GGUF, Tokenizer, RLCS Governance)
+├── vectcli/                # Interactive terminal client, streaming REPL & evaluation CLI
 ├── vectorius/ (V_s)        # Real-time robotics, humanoid, and drone autopilot runtime
 └── vectorion/ (V_n)        # Safety-critical, certified edge runtime (DO-178C, ISO 26262)
 ```
@@ -37,6 +39,8 @@ VECTORIA (V)/
 | :--- | :---: | :--- | :--- | :--- |
 | **`core`** | — | Hardware Substrate | ARM64 NEON assembly microkernels, 16 KB page-aligned arena, strided tensors, asymmetric P/E threadpool, RLCS sensors ($D_i, T_i, A_i$). | [core/README.md](core/README.md) |
 | **`vectorium`** | $\mathcal{V}_m$ | Edge AI / SLMs | Zero-copy GGUF v3 parser, Paged KV-cache ($B=16$), IO-aware FlashAttention (online softmax), Metal Mixed-MMA engine (1.6+ TFLOPS). | [vectorium/README.md](vectorium/README.md) |
+| **`vectloki`** | — | SLM Bridge Layer | Vocabulary tokenization, ChatML prompt templates, nucleus/temperature sampling, and bidirectional forward-pass RLCS governance bridge. | [vectloki/README.md](vectloki/README.md) |
+| **`vectcli`** | — | User Terminal UI | Interactive streaming chat REPL, GGUF tensor inspector, and sub-millisecond execution telemetry status HUD. | [vectcli/README.md](vectcli/README.md) |
 | **`vectorius`** | $\mathcal{V}_s$ | Robotics / Drones | 1 kHz hard real-time loop budgets, Linux `PREEMPT_RT`, ARM Helium / DSP SIMD, temporal consistency ($T_i$) actuator protection. | [vectorius/README.md](vectorius/README.md) |
 | **`vectorion`** | $\mathcal{V}_n$ | Safety-Critical | DO-178C DAL A, IEC 62304 Class C, ISO 26262 ASIL D, zero-heap linker assertion (`malloc=0`), provable WCET bounds, Simplex fail-safe. | [vectorion/README.md](vectorion/README.md) |
 
@@ -57,7 +61,40 @@ zig build test
 zig build bench
 ```
 
-### Standalone Subcomponent Invocations
+### 4. Running Small Language Models (SLMs) with `vectcli`
+
+The `vectorium` SLM ecosystem is partitioned into three cooperating layers:
+
+```
+┌────────────────────────────────────────────────────────┐
+│  User Interaction Layer: vectcli (Streaming REPL / UI) │
+└───────────────────────────▲────────────────────────────┘
+                            │
+┌───────────────────────────▼────────────────────────────┐
+│  Bridge Layer: vectloki (Tokenizer, Sampler, RLCS Gov) │
+└───────────────────────────▲────────────────────────────┘
+                            │
+┌───────────────────────────▼────────────────────────────┐
+│  Compute Engine: vectorium (Paged KV, Metal/NEON, GGUF)│
+└────────────────────────────────────────────────────────┘
+```
+
+#### Commands
+
+```bash
+# Single-shot prompt evaluation with live RLCS telemetry status bar:
+zig build vectcli -- eval synthetic "Explain RLCS sensor invariants"
+
+# Interactive streaming REPL with a local quantized GGUF model:
+zig build vectcli -- run ./models/SmolLM2-135M.Q4_0.gguf
+
+# Inspect GGUF tensor architecture and quantization parameters:
+zig build vectcli -- info ./models/SmolLM2-135M.Q4_0.gguf
+```
+
+---
+
+## 5. Standalone Subcomponent Invocations
 
 ```bash
 cd core && zig build test

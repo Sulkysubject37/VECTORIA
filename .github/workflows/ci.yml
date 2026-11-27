@@ -41,6 +41,12 @@ jobs:
       - name: Run Vectorion (V_n) Tests
         run: zig build test-vectorion
 
+      - name: Run VectLoki (SLM Bridge) Tests
+        run: zig build test-vectloki
+
+      - name: Verify VectCLI SLM Inference and Telemetry
+        run: zig build vectcli -- eval synthetic "Verify Vectorium and VectLoki integration"
+
       - name: Run Vectorius 1 kHz Real-Time Robotic Benchmark
         run: zig build bench-vectorius
 
@@ -155,6 +161,8 @@ jobs:
             step: "test-vectorius"
           - component: "Vectorion (V_n DO-178C DAL A Safety)"
             step: "test-vectorion"
+          - component: "VectLoki (SLM Representation Bridge)"
+            step: "test-vectloki"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
