@@ -1,0 +1,25 @@
+name: Vectorium Performance Benchmarks
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 0 * * 0'
+
+jobs:
+  measure-throughput:
+    name: Unified Benchmark Suite (macOS Apple Silicon)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Zig Compiler
+        uses: mlugg/setup-zig@v1
+        with:
+          version: master
+
+      - name: Verify Toolchain
+        run: zig version
+
+      - name: Execute Unified Benchmark Suite
+        run: zig build bench
