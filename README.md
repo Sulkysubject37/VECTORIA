@@ -1,5 +1,10 @@
 # VECTORIA ($\mathcal{V}$)
 
+[![VECTORIA CI](https://github.com/Sulkysubject37/VECTORIA/actions/workflows/ci.yml/badge.svg)](https://github.com/Sulkysubject37/VECTORIA/actions/workflows/ci.yml)
+[![VECTORIA Benchmarks](https://github.com/Sulkysubject37/VECTORIA/actions/workflows/benchmarks.yml/badge.svg)](https://github.com/Sulkysubject37/VECTORIA/actions/workflows/benchmarks.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Zig: 0.16.0](https://img.shields.io/badge/Zig-0.16.0-orange.svg)](https://ziglang.org)
+
 **Deterministic, Inspectable Computational Kernel Framework & Runtime Substrate**
 
 `VECTORIA` ($\mathcal{V}$) provides deterministic computational kernels, page-aligned unified memory management, and representation-level runtime governance across three specialized deployment domains: Edge AI ($\mathcal{V}_m$), Robotics ($\mathcal{V}_s$), and Safety-Critical systems ($\mathcal{V}_n$).
