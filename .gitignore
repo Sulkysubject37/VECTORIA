@@ -6,7 +6,8 @@ __pycache__/
 libvectoria.dylib
 swift/libvectoria.dylib
 swift/.build/
-manuscript/paper.pdf
+manuscript/
+res_gap.md
 .toolchain/
 .zig-cache/
 zig-out/
